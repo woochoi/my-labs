@@ -153,6 +153,58 @@ test('POST /api/vllm/config persists to config.json', async () => {
   await t.done();
 });
 
+// 다른 창에서 주소를 바꾸거나 기록을 지우면, 이미 열린 창도 알 수 있어야 한다.
+// 실패해도 SSE 연결과 서버를 닫아서 테스트가 멈추지 않게 한다.
+async function withTabs(fn) {
+  const t = await setup();
+  const s = await sse(`${t.base}/api/stream`);
+  try { await fn(t, s); } finally { s.close(); await t.done(); }
+}
+const postJson = (t, p, body) => fetch(t.base + p, { method: 'POST', headers: { 'content-type': 'application/json' },
+  body: body === undefined ? undefined : JSON.stringify(body) });
+
+test('saving vLLM config broadcasts vllm-config to every open tab', () => withTabs(async (t, s) => {
+  await postJson(t, '/api/vllm/config', { vllmUrl: 'http://example.test/v1', vllmModel: 'm' });
+  const ev = await s.waitFor(e => e.event === 'vllm-config');
+  assert.deepEqual(ev.data, { vllmUrl: 'http://example.test/v1', vllmModel: 'm' });
+}));
+
+test('clearing the vLLM address broadcasts empty metrics', () => withTabs(async (t, s) => {
+  const up = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('vllm:prompt_tokens_total 7\n'); });
+  const upPort = await listen(up);
+  try {
+    await postJson(t, '/api/vllm/config', { vllmUrl: `http://127.0.0.1:${upPort}/v1`, vllmModel: 'm' });
+    await s.waitFor(e => e.event === 'vllm-metrics' && e.data.promptTokens === 7);
+    const before = s.events.length;
+    await postJson(t, '/api/vllm/config', { vllmUrl: '', vllmModel: 'm' });
+    const ev = await s.waitFor(e => s.events.indexOf(e) >= before && e.event === 'vllm-metrics');
+    assert.ok(Object.values(ev.data).every(v => v == null), 'metrics must be empty after clearing the address');
+  } finally { await closeSrv(up); }
+}));
+
+test('metrics fetched for an old address are dropped after the address changes', () => withTabs(async (t, s) => {
+  let release;
+  const slowGate = new Promise((r) => { release = r; });
+  const slow = http.createServer(async (req, res) => { await slowGate; res.writeHead(200); res.end('vllm:prompt_tokens_total 111\n'); });
+  const fast = http.createServer((req, res) => { res.writeHead(200); res.end('vllm:prompt_tokens_total 222\n'); });
+  const [slowPort, fastPort] = [await listen(slow), await listen(fast)];
+  try {
+    await postJson(t, '/api/vllm/config', { vllmUrl: `http://127.0.0.1:${slowPort}/v1`, vllmModel: 'm' });
+    await postJson(t, '/api/vllm/config', { vllmUrl: `http://127.0.0.1:${fastPort}/v1`, vllmModel: 'm' });
+    release();
+    await s.waitFor(e => e.event === 'vllm-metrics' && e.data.promptTokens === 222);
+    assert.ok(!s.events.some(e => e.event === 'vllm-metrics' && e.data.promptTokens === 111), 'old address value must not be broadcast');
+    const g = await (await fetch(t.base + '/api/vllm')).json();
+    assert.equal(g.metrics.promptTokens, 222);
+  } finally { release(); await closeSrv(slow); await closeSrv(fast); }
+}));
+
+test('clearing vLLM records broadcasts vllm-cleared', () => withTabs(async (t, s) => {
+  const r = await postJson(t, '/api/vllm/clear');
+  assert.equal(r.status, 200);
+  await s.waitFor(e => e.event === 'vllm-cleared');
+}));
+
 test('/vllm/v1/chat/completions through fake upstream stores a record and emits vllm-record; clear wipes', async () => {
   const t = await setup();
   const up = http.createServer((req, res) => {

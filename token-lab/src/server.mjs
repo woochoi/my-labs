@@ -137,15 +137,18 @@ export function createApp({ claudeRoot, home, pollMs = 1000, metricsMs = 5000, p
   async function metricsTick() {
     if (metricsBusy || closed || !config.vllmUrl) return;
     metricsBusy = true;
+    const url = config.vllmUrl;
     let m = { ...NULL_METRICS };
     try {
-      const r = await fetch(metricsUrl(config.vllmUrl), {
+      const r = await fetch(metricsUrl(url), {
         headers: { 'ngrok-skip-browser-warning': 'true' }, signal: AbortSignal.timeout(5000),
       });
       if (r.ok) m = parseMetrics(await r.text());
       else await r.body?.cancel();
     } catch { /* 지표 없음 */ } finally { metricsBusy = false; }
     if (closed) return;
+    // 가져오는 동안 주소가 바뀌었으면 예전 주소의 값은 버리고, 새 주소로 다시 가져온다.
+    if (config.vllmUrl !== url) { metricsTick(); return; }
     metrics = m;
     hub.broadcast('vllm-metrics', m);
   }
@@ -256,13 +259,19 @@ export function createApp({ claudeRoot, home, pollMs = 1000, metricsMs = 5000, p
         return sendJson(res, 400, { error: '설정 형식이 올바르지 않아요' });
       }
       config = saveConfig(home, { vllmUrl: body.vllmUrl ?? config.vllmUrl, vllmModel: body.vllmModel ?? config.vllmModel });
-      if (!config.vllmUrl) { metrics = { ...NULL_METRICS }; } else metricsTick();
+      // 다른 창도 바뀐 주소를 알게 한다. 그러지 않으면 예전 주소가 남은 창에서 저장할 때 되돌아간다.
+      hub.broadcast('vllm-config', { vllmUrl: config.vllmUrl, vllmModel: config.vllmModel });
+      if (!config.vllmUrl) {
+        metrics = { ...NULL_METRICS };
+        hub.broadcast('vllm-metrics', metrics);
+      } else metricsTick();
       return sendJson(res, 200, { ok: true });
     }
     if (m === 'POST' && p === '/api/vllm/clear') {
       if (!guardPost()) return;
       await store.clear();
       vllmRecords = [];
+      hub.broadcast('vllm-cleared', {});
       return sendJson(res, 200, { ok: true });
     }
     if (m === 'GET' && p === '/api/stream') {

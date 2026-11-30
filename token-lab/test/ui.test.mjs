@@ -90,7 +90,9 @@ test('turn list keeps a usable height and one-line labels', () => {
 test('final fixes: strings and behaviors present in the page', () => {
   for (const s of ['생각 토큰 수 미제공', '출력(생각 포함)', '일부 vLLM 응답은 생각 토큰 수를 따로 알려 주지 않아요',
     '턴 \' + fmt(tot.turns) + \'개 (서브에이전트 포함)',
-    '모델명은 기록용이에요. 실제 모델은 요청을 보내는 쪽(다른 실습 도구나 내 코드)이 정해요.']) {
+    '모델명은 기록용이에요. 실제 모델은 요청을 보내는 쪽(다른 실습 도구나 내 코드)이 정해요.',
+    "on('vllm-config', onVllmConfig)", "on('vllm-cleared', onVllmCleared)",
+    '다른 창에서 설정이 바뀌었어요. 지금 고치던 값은 저장을 눌러야 반영돼요.']) {
     assert.ok(html.includes(s), s);
   }
   assert.ok(!html.includes('메인 세션 턴'));

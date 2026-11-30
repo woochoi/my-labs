@@ -872,6 +872,33 @@ function connect() {
   on('sessions-changed', () => loadSessions());
   on('vllm-record', onVllmRecord);
   on('vllm-metrics', (m) => { S.vllm.metrics = m; renderMetrics(); });
+  on('vllm-config', onVllmConfig);
+  on('vllm-cleared', onVllmCleared);
+}
+
+// 다른 창(또는 이 창)에서 vLLM 설정을 저장하면 모든 창에 알려 온다.
+// 입력칸이 마지막으로 알던 저장값 그대로이면 새 값으로 바꾼다. 사용자가 고치던 중이면 덮어쓰지 않고 알려만 준다.
+function onVllmConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') return;
+  const prev = S.vllm.config || { vllmUrl: '', vllmModel: '' };
+  const next = { vllmUrl: cfg.vllmUrl || '', vllmModel: cfg.vllmModel || '' };
+  let kept = false;
+  for (const [id, key] of [['vUrl', 'vllmUrl'], ['vModel', 'vllmModel']]) {
+    const input = $(id);
+    const dirty = input.value.trim() !== (prev[key] || '');
+    if (input.value.trim() === next[key]) continue;
+    if (dirty || document.activeElement === input) kept = true;
+    else input.value = next[key];
+  }
+  S.vllm.config = next;
+  if (kept) $('vMsg').textContent = '다른 창에서 설정이 바뀌었어요. 지금 고치던 값은 저장을 눌러야 반영돼요.';
+  if (!next.vllmUrl) S.vllm.metrics = null;
+  renderMetrics();
+}
+
+function onVllmCleared() {
+  S.vllm.records = [];
+  if (S.tab !== 'claude') renderAll();
 }
 
 // ---------- 이벤트 연결 ----------
