@@ -103,3 +103,50 @@ test('peekTitle ignores a line cut at the 64KB boundary and handles text blocks'
   assert.equal(await peekTitle(f), 'x'.repeat(60));
   assert.equal(await peekTitle(path.join(d, 'missing.jsonl')), null);
 });
+
+// 긴 대화에서 나중에 바꾼 이름은 파일 끝에 붙는다. 앞 64KB만 읽으면 놓친다.
+const userLine = (text) => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
+const filler = (kb) => Array.from({ length: kb }, (_, i) => userLine(`filler ${i} ` + 'z'.repeat(1000))).join('\n');
+async function writeTmp(content) {
+  const d = await fs.mkdtemp(path.join(os.tmpdir(), 'tl-pk-tail-'));
+  const f = path.join(d, 's.jsonl');
+  await fs.writeFile(f, content);
+  return f;
+}
+
+test('peekTitle finds a rename written at the end of a long log', async () => {
+  const f = await writeTmp([userLine('첫 질문'), filler(200), JSON.stringify({ type: 'custom-title', customTitle: 'token-lab 개발' }), ''].join('\n'));
+  assert.equal(await peekTitle(f), 'token-lab 개발');
+});
+
+test('peekTitle prefers the latest custom title (tail over head)', async () => {
+  const f = await writeTmp([JSON.stringify({ type: 'custom-title', customTitle: '예전 이름' }), userLine('첫 질문'), filler(200),
+    JSON.stringify({ type: 'custom-title', customTitle: '새 이름' }), ''].join('\n'));
+  assert.equal(await peekTitle(f), '새 이름');
+});
+
+test('peekTitle keeps custom over ai title even when the ai title is later', async () => {
+  const f = await writeTmp([JSON.stringify({ type: 'custom-title', customTitle: '직접 붙인 이름' }), userLine('첫 질문'), filler(200),
+    JSON.stringify({ type: 'ai-title', aiTitle: '자동 제목' }), ''].join('\n'));
+  assert.equal(await peekTitle(f), '직접 붙인 이름');
+});
+
+test('peekTitle uses a late ai title over the first user text', async () => {
+  const f = await writeTmp([userLine('첫 질문'), filler(200), JSON.stringify({ type: 'ai-title', aiTitle: '자동 제목' }), ''].join('\n'));
+  assert.equal(await peekTitle(f), '자동 제목');
+});
+
+test('peekTitle finds a title line that straddles the 64KB mark in a 64–128KB file', async () => {
+  const pad = userLine('첫 질문') + '\n' + filler(60) + '\n';
+  const titleLine = JSON.stringify({ type: 'custom-title', customTitle: '경계에 걸친 이름', pad: 'p'.repeat(3000) });
+  const f = await writeTmp(pad + titleLine + '\n' + filler(20) + '\n');
+  const start = Buffer.byteLength(pad), end = start + Buffer.byteLength(titleLine);
+  assert.ok(start < 64 * 1024 && end > 64 * 1024, 'fixture must straddle 64KB');
+  assert.equal(await peekTitle(f), '경계에 걸친 이름');
+});
+
+test('peekTitle ignores a half-written last line and a cut first line in the tail window', async () => {
+  const f = await writeTmp([userLine('첫 질문'), filler(200), JSON.stringify({ type: 'custom-title', customTitle: '완성된 이름' }),
+    '{"type":"custom-title","customTitle":"쓰는 중'].join('\n'));
+  assert.equal(await peekTitle(f), '완성된 이름');
+});

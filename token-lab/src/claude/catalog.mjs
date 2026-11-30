@@ -120,22 +120,61 @@ function userText(content) {
   return '';
 }
 
+// 세션 목록용 제목. 긴 기록 전체를 읽지 않도록 앞 64KB와 끝 64KB만 본다.
+// 대화 도중 바꾼 이름(custom-title)이나 자동 제목(ai-title)은 파일 끝에 붙으므로 끝부분도 읽어야 한다.
+// 우선순위: 직접 붙인 이름 > 자동 제목 > 첫 사용자 질문(60자). 같은 종류가 여러 번 있으면 가장 나중 것을 쓴다.
 export async function peekTitle(file) {
-  let buf;
+  let head, tail = null;
   let fh;
   try {
     fh = await fs.open(file, 'r');
-    const b = Buffer.alloc(PEEK_BYTES);
-    const { bytesRead } = await fh.read(b, 0, PEEK_BYTES, 0);
-    buf = b.subarray(0, bytesRead);
+    const { size } = await fh.stat();
+    head = await readAt(fh, 0, Math.min(PEEK_BYTES, size));
+    if (size > PEEK_BYTES) {
+      // 끝 창은 앞 창과 겹쳐도 된다(겹치면 앞 창 경계에 걸친 줄도 끝 창에서 온전히 읽힌다).
+      // 줄 경계를 알아보려고 한 바이트 앞부터 읽는다.
+      const start = size - PEEK_BYTES;
+      tail = await readAt(fh, start - 1, size - start + 1);
+    }
   } catch {
     return null;
   } finally {
     await fh?.close();
   }
-  const lines = buf.toString('utf8').split('\n');
-  // 64KB 경계에서 잘린 마지막 줄(개행으로 끝나지 않음)은 버린다.
-  if (buf.length === PEEK_BYTES && buf[buf.length - 1] !== 0x0a) lines.pop();
+  // 앞 창: 경계에서 잘린 마지막 줄은 버린다. 끝 창: 잘린 첫 줄은 버린다(덜 써진 마지막 줄은 JSON 해석에서 걸러진다).
+  const headLines = completeLines(head, { dropLast: tail !== null || head.length === PEEK_BYTES });
+  const tailLines = tail ? completeLines(tail, { dropFirst: true }) : [];
+  const h = scanTitles(headLines);
+  const t = scanTitles(tailLines);
+  const custom = t.custom ?? h.custom;
+  const ai = t.ai ?? h.ai;
+  return custom ?? ai ?? (h.first !== null ? h.first.slice(0, TITLE_CHARS) : null);
+}
+
+async function readAt(fh, position, length) {
+  const b = Buffer.alloc(length);
+  const { bytesRead } = await fh.read(b, 0, length, position);
+  return b.subarray(0, bytesRead);
+}
+
+// 바이트 단위로 줄을 나눈 뒤 문자열로 바꾼다(여러 바이트 글자가 창 경계에서 잘려도 온전한 줄만 남는다).
+function completeLines(buf, { dropFirst = false, dropLast = false } = {}) {
+  let from = 0, to = buf.length;
+  if (dropFirst) {
+    // 끝 창은 한 바이트 앞부터 읽었다. 그 바이트가 개행이면 첫 줄은 온전하다.
+    const nl = buf.indexOf(0x0a);
+    if (nl === -1) return [];
+    from = nl + 1;
+  }
+  if (dropLast && buf[buf.length - 1] !== 0x0a) {
+    const nl = buf.lastIndexOf(0x0a);
+    to = nl === -1 ? from : nl;
+  }
+  if (to <= from) return [];
+  return buf.subarray(from, to).toString('utf8').split('\n');
+}
+
+function scanTitles(lines) {
   let custom = null, ai = null, first = null;
   for (const line of lines) {
     if (!line) continue;
@@ -152,5 +191,5 @@ export async function peekTitle(file) {
       if (t) first = t;
     }
   }
-  return custom ?? ai ?? (first !== null ? first.slice(0, TITLE_CHARS) : null);
+  return { custom, ai, first };
 }
