@@ -1,0 +1,11 @@
+{
+  "name": "token-lab",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "token-lab": "token_lab.mjs" },
+  "scripts": {
+    "start": "node token_lab.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=18.14.0" }
+}

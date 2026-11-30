@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>token-lab</title>
+<style>
+:root {
+  --bg: #f6f8fa; --panel: #ffffff; --fg: #111827; --muted: #4b5563; --border: #d6dbe1;
+  --hover: rgba(100, 116, 139, .09); --chip: rgba(245, 158, 11, .22); --accent: #2563eb;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --panel: #161b22; --fg: #e6edf3; --muted: #a3adba; --border: #30363d;
+    --hover: rgba(148, 163, 184, .12); --chip: rgba(245, 158, 11, .25); --accent: #2563eb;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); display: flex; flex-direction: column;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+select, input[type=text] { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+h3 { font-size: 13px; margin: 0 0 6px; }
+.muted { color: var(--muted); }
+.hidden { display: none !important; }
+
+/* ---------- 상단 ---------- */
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px;
+  border-bottom: 1px solid var(--border); background: var(--panel);
+}
+header h1 { font-size: 15px; margin: 0 10px 0 0; }
+.tab {
+  border: 1px solid var(--border); background: transparent; border-radius: 14px; padding: 3px 12px; font-size: 13px;
+}
+.tab[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#sess { max-width: 360px; font-size: 13px; }
+#newAct { color: #b45309; font-size: 12px; font-weight: 600; }
+@media (prefers-color-scheme: dark) { #newAct { color: #f59e0b; } }
+.live { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.live .dot { width: 10px; height: 10px; border-radius: 50%; background: #9ca3af; }
+.live.on .dot { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .25); }
+
+/* ---------- 본문 ---------- */
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 420px; }
+#left { position: relative; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+#right { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 12px 16px; }
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 6px 16px;
+  font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border);
+}
+.toolbar label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+#tl { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 48px; }
+#more { display: block; margin: 4px auto 8px; border: 1px solid var(--border); background: var(--panel); border-radius: 6px; padding: 4px 12px; font-size: 12px; }
+.empty { padding: 24px 8px; color: var(--muted); text-align: center; }
+#jump {
+  position: absolute; right: 24px; bottom: 16px; border: 0; border-radius: 16px; padding: 5px 14px;
+  background: var(--accent); color: #fff; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+
+/* 타임라인 항목 */
+.ev {
+  --kc: #9ca3af; border-left: 4px solid var(--kc); background: var(--panel); border-radius: 4px; margin: 5px 0;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.k-user { --kc: #3b82f6; } .k-system { --kc: #6b7280; } .k-thinking { --kc: #a855f7; }
+.k-tool_call { --kc: #f59e0b; } .k-tool_result { --kc: #10b981; } .k-assistant { --kc: #ef4444; }
+.k-reasoning { --kc: #a855f7; } .k-other { --kc: #9ca3af; }
+.ev-head { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; cursor: pointer; }
+.ev-head:hover { background: var(--hover); }
+.lab {
+  flex: none; background: var(--kc); color: #0b0f19; font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+  padding: 1px 6px; border-radius: 3px; white-space: nowrap;
+}
+.k-system .lab { color: #fff; }
+.txt {
+  flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+}
+.ev.open .txt { display: block; }
+.txt.secret { font-style: italic; color: var(--muted); }
+.tok { flex: none; font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.tref { color: var(--fg); font-weight: 600; margin-right: 6px; }
+.err { color: #dc2626; font-weight: 700; margin-right: 4px; }
+.ev.k-other { display: none; }
+body.show-other .ev.k-other { display: block; }
+.ev.inh { opacity: .55; }
+.inh-tag, .tag {
+  flex: none; font-size: 10.5px; border: 1px dashed var(--muted); color: var(--muted); border-radius: 3px; padding: 0 5px; white-space: nowrap;
+}
+.src { flex: none; font-size: 10.5px; font-weight: 700; border-radius: 3px; padding: 0 5px; white-space: nowrap; border: 1px solid; }
+.src-claude { color: #c2410c; border-color: #c2410c; }
+.src-vllm { color: #0f766e; border-color: #0f766e; }
+@media (prefers-color-scheme: dark) { .src-claude { color: #fb923c; border-color: #fb923c; } .src-vllm { color: #2dd4bf; border-color: #2dd4bf; } }
+pre.raw {
+  margin: 0; padding: 8px 10px; border-top: 1px dashed var(--border); max-height: 420px; overflow: auto;
+  font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+details.sub { margin: 6px 0 6px 20px; padding-left: 10px; border-left: 2px dashed #9ca3af; }
+details.sub > summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 2px 0; }
+details.sub > summary b { color: var(--fg); }
+.flash { animation: flash 2.2s ease-out; }
+@keyframes flash { 0%, 40% { box-shadow: inset 0 0 0 1px var(--border), 0 0 0 3px #f59e0b; } 100% { box-shadow: inset 0 0 0 1px var(--border); } }
+.chip {
+  display: inline-block; padding: 0 6px; margin: 1px 4px 1px 0; border-radius: 9px; background: var(--chip);
+  font: 11px/1.6 var(--mono); white-space: nowrap;
+}
+
+/* vLLM 설정 */
+#vpanel { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); display: grid; gap: 8px; font-size: 13px; }
+#vpanel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#vpanel input { flex: 1 1 220px; min-width: 0; }
+#vpanel code { font-family: var(--mono); background: var(--hover); padding: 2px 6px; border-radius: 4px; }
+.btn { border: 1px solid var(--border); background: var(--bg); border-radius: 6px; padding: 3px 10px; font-size: 13px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: #dc2626; border-color: #dc2626; background: transparent; }
+#vMsg { font-size: 12px; color: var(--muted); }
+#notice { padding: 6px 16px; font-size: 13px; background: rgba(220, 38, 38, .12); color: #b91c1c; border-bottom: 1px solid rgba(220, 38, 38, .4); }
+@media (prefers-color-scheme: dark) { #notice { color: #fca5a5; } }
+
+/* 오른쪽 */
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.legend span { cursor: help; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.cr { background: #94a3b8; } .cw { background: #64748b; } .in { background: #3b82f6; } .out { background: #ef4444; } .thk { background: #a855f7; }
+#turnsCard { display: flex; flex-direction: column; flex: 1 0 auto; }
+#turns { flex: 1 0 auto; min-height: 240px; max-height: 60vh; overflow: auto; margin-top: 6px; }
+.tlab { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tlab .chip { margin-right: 3px; }
+.turn {
+  display: grid; grid-template-columns: minmax(84px, 136px) minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  padding: 5px 4px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 12px;
+}
+.turn:hover { background: var(--hover); }
+.turn.inh { opacity: .55; }
+.turn .tno { font-weight: 700; margin-right: 4px; }
+.turn .tag, .turn .src { margin-right: 4px; }
+.bar { display: flex; height: 14px; border-radius: 3px; overflow: hidden; background: var(--hover); }
+.bar span { display: block; height: 100%; }
+.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.big { font-size: 22px; font-weight: 700; font-family: var(--mono); }
+.brk { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 12px; margin: 6px 0; }
+.brk span:nth-child(odd) { cursor: help; }
+.brk span:nth-child(even) { font-family: var(--mono); text-align: right; }
+.line { font-size: 12.5px; margin: 4px 0; }
+.cost { font-size: 12.5px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.mgrid { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 12.5px; }
+.mgrid span:nth-child(even) { font-family: var(--mono); text-align: right; }
+
+@media (max-width: 900px) {
+  body { display: block; height: auto; }
+  main { display: block; }
+  #left { border-right: 0; border-bottom: 1px solid var(--border); }
+  #tl { max-height: 70vh; }
+  #right { overflow: visible; }
+  #turns { max-height: 50vh; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>token-lab</h1>
+  <button class="tab" id="tabClaude" aria-selected="true">Claude Code</button>
+  <select id="sess" aria-label="Claude Code 세션 선택" title="프로젝트별 Claude Code 세션. ● 표시는 새 활동이 있는 세션이에요."></select>
+  <span id="newAct" class="hidden" title="다른 세션에 새 활동이 있어요. 목록에서 ● 표시를 찾아보세요.">● 새 활동</span>
+  <button class="tab" id="tabVllm" aria-selected="false">vLLM · Colab</button>
+  <button class="tab" id="tabBoth" aria-selected="false">둘 다</button>
+  <span class="live" id="live"><span class="dot"></span><span id="liveText">연결 중…</span></span>
+</header>
+
+<main>
+  <section id="left">
+    <div id="vpanel" class="hidden">
+      <div class="row">
+        <label for="vUrl">vLLM 주소</label>
+        <input type="text" id="vUrl" placeholder="https://xxxx.ngrok-free.app/v1" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="row">
+        <label for="vModel">모델명</label>
+        <input type="text" id="vModel" placeholder="예: Qwen/Qwen3-4B" autocomplete="off" spellcheck="false">
+        <button class="btn primary" id="vSave">저장</button>
+        <span id="vMsg"></span>
+      </div>
+      <div class="row muted" style="font-size:12px">모델명은 기록용이에요. 실제 모델은 요청을 보내는 쪽(다른 실습 도구나 내 코드)이 정해요.</div>
+      <div class="row">
+        <span>내 코드의 vLLM 주소를 이 주소로 바꾸세요:</span>
+        <code id="proxyUrl"></code>
+        <button class="btn" id="copy">복사</button>
+        <span id="copyMsg" class="muted"></span>
+      </div>
+      <div class="row">
+        <button class="btn danger" id="vClear">vLLM 기록 지우기</button>
+        <span class="muted">기록은 이 노트북의 ~/.token-lab/vllm/ 에만 저장돼요.</span>
+      </div>
+    </div>
+    <div id="notice" class="hidden" role="status"></div>
+    <div class="toolbar">
+      <label><input type="checkbox" id="showOther"> 기타 보기</label>
+      <span>항목을 누르면 원본 JSON이 펼쳐져요.</span>
+      <span id="note"></span>
+    </div>
+    <div id="tl">
+      <button id="more" class="hidden">이전 항목 더 보기</button>
+      <div id="list"></div>
+    </div>
+    <button id="jump" class="hidden">새 항목 ↓</button>
+  </section>
+
+  <aside id="right">
+    <div class="card hidden" id="metrics"></div>
+    <div class="card" id="turnsCard">
+      <h3>턴별 토큰 <span class="muted" style="font-weight:400">(막대 = 그 턴의 합계 대비 비율 · 누르면 타임라인으로 이동)</span></h3>
+      <div class="legend">
+        <span title="이전 요청에서 저장해 둔 앞부분을 다시 쓴 토큰. 새로 계산하지 않아 싸고 빠르다"><i class="sw cr"></i>캐시 읽기</span>
+        <span title="다음 요청에서 다시 쓰려고 이번에 저장한 토큰. 첫 요청의 큰 값은 시스템 프롬프트와 도구 정의다"><i class="sw cw"></i>캐시 쓰기</span>
+        <span title="캐시를 거치지 않고 새로 읽은 입력 토큰"><i class="sw in"></i>입력</span>
+        <span title="모델이 실제 답변과 도구 호출에 쓴 출력 토큰 (생각 제외)"><i class="sw out"></i>답변 출력</span>
+        <span title="답하기 전에 모델이 추론에 쓴 토큰. 출력 토큰에 포함된다"><i class="sw thk"></i>생각</span>
+      </div>
+      <div id="turns"></div>
+    </div>
+    <div class="card" id="totals"></div>
+  </aside>
+</main>
+
+<script>
+'use strict';
+
+// ---------- 상수 ----------
+const LABEL = {
+  user: 'USER', system: 'SYSTEM', thinking: 'THINKING', tool_call: 'TOOL CALL', tool_result: 'TOOL RESULT',
+  assistant: 'ASSISTANT', reasoning: 'REASONING', other: '기타',
+};
+const TIP = {
+  cacheRead: '이전 요청에서 저장해 둔 앞부분을 다시 쓴 토큰. 새로 계산하지 않아 싸고 빠르다',
+  cacheWrite: '다음 요청에서 다시 쓰려고 이번에 저장한 토큰. 첫 요청의 큰 값은 시스템 프롬프트와 도구 정의다',
+  thinking: '답하기 전에 모델이 추론에 쓴 토큰. 출력 토큰에 포함된다',
+  input: '캐시를 거치지 않고 새로 읽은 입력 토큰',
+  answer: '모델이 실제 답변과 도구 호출에 쓴 출력 토큰 (생각 제외)',
+};
+const NO_CLAUDE = '아직 Claude Code 기록이 없어요. 터미널에서 claude를 실행해 대화를 시작하면 여기에 나타나요.';
+const SECRET = '생각 (내용 비공개)';
+const RELOAD_FAIL = '세션을 다시 불러오지 못했어요. 잠시 후 다시 시도해요.';
+const SESSIONS_FAIL = '세션 목록을 불러오지 못했어요. token-lab이 실행 중인지 확인해 주세요.';
+const MAX_RENDER = 2000;    // 처음에 그리는 최대 항목 수
+const PREVIEW = 500;        // 미리보기 글자 수
+const RAW_MAX = 300000;     // 원본 JSON 표시 최대 글자 수
+const LIVE_MS = 10 * 60 * 1000; // 최근 10분 안에 바뀐 세션은 실시간으로 본다
+
+// ---------- 도우미 ----------
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
+const tms = (ts) => { const t = Date.parse(ts); return Number.isFinite(t) ? t : NaN; };
+const keyOf = (s) => s.project + '/' + s.id;
+function h(tag, cls, text, attrs) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+const atBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+async function getJson(url) {
+  const r = await fetch(url);
+  let j = null;
+  try { j = await r.json(); } catch {}
+  if (!r.ok) throw new Error((j && (j.error?.message || j.error)) || ('HTTP ' + r.status));
+  return j;
+}
+const errText = (j, r) => (j && (j.error?.message || j.error)) || ('HTTP ' + r.status);
+
+// 화면 위쪽 오류 알림 (종류별로 하나씩)
+const notices = new Map();
+function setNotice(key, msg) {
+  if (msg) notices.set(key, msg); else notices.delete(key);
+  const box = $('notice');
+  box.textContent = [...notices.values()].join(' · ');
+  box.classList.toggle('hidden', notices.size === 0);
+}
+
+// ---------- 상태 ----------
+const emptyClaude = () => ({ events: [], turns: [], totals: null, costUsd: null, evIds: new Set(), turnIds: new Set(), live: false, touched: false });
+const S = {
+  tab: 'claude',
+  exists: true, sessions: [], sessionsLoaded: false, sel: null,
+  seen: new Map(), newAct: new Set(), selSig: '',
+  claude: emptyClaude(), loading: false, loadError: null, loadSeq: 0, queue: [],
+  vllm: { records: [], config: { vllmUrl: '', vllmModel: '' }, metrics: null },
+  es: null, view: null,
+};
+const curSession = () => S.sessions.find((s) => keyOf(s) === S.sel) || null;
+
+// ---------- 세션 목록 ----------
+let sessBusy = false, sessAgain = false, sessRetry = null;
+async function loadSessions() {
+  if (sessBusy) { sessAgain = true; return; }
+  sessBusy = true;
+  try {
+    const j = await getJson('/api/sessions');
+    S.exists = j.exists !== false;
+    S.sessions = Array.isArray(j.sessions) ? j.sessions : [];
+    for (const s of S.sessions) {
+      const k = keyOf(s), prev = S.seen.get(k);
+      if (prev === undefined) { if (S.sessionsLoaded && k !== S.sel) S.newAct.add(k); S.seen.set(k, s.mtimeMs); }
+      else if (s.mtimeMs > prev) { if (k !== S.sel) S.newAct.add(k); S.seen.set(k, s.mtimeMs); }
+    }
+    const first = !S.sessionsLoaded;
+    S.sessionsLoaded = true;
+    renderSessionSelect();
+    if ((!S.sel || !curSession()) && S.sessions.length) selectSession(keyOf(S.sessions[0]));
+    else if (first && S.tab !== 'vllm') renderAll();
+    S.sessionsError = false;
+    setNotice('sessions', '');
+  } catch (e) {
+    console.error('세션 목록 오류', e);
+    S.sessionsError = true;
+    setNotice('sessions', SESSIONS_FAIL);
+    if (S.tab !== 'vllm' && !S.sessionsLoaded) renderAll();
+    if (!sessRetry) sessRetry = setTimeout(() => { sessRetry = null; loadSessions(); }, 5000);
+  } finally {
+    sessBusy = false;
+    if (sessAgain) { sessAgain = false; loadSessions(); }
+  }
+}
+
+function sessionLabel(s) {
+  const when = new Date(s.mtimeMs).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const title = (s.title || s.id.slice(0, 8)).replace(/\s+/g, ' ').slice(0, 60);
+  return (S.newAct.has(keyOf(s)) ? '● ' : '') + title + ' · ' + when;
+}
+
+function renderSessionSelect() {
+  const sel = $('sess');
+  const sig = S.sel + '|' + S.sessions.map((s) => keyOf(s) + ':' + sessionLabel(s)).join('|');
+  $('newAct').classList.toggle('hidden', ![...S.newAct].some((k) => k !== S.sel));
+  if (sig === S.selSig) return;
+  if (document.activeElement === sel) return; // 고르는 중에 목록을 다시 만들면 닫혀 버린다. 포커스를 잃을 때 다시 그린다.
+  S.selSig = sig;
+  sel.replaceChildren();
+  if (!S.sessions.length) {
+    sel.append(new Option('세션 없음', ''));
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = false;
+  const groups = new Map();
+  for (const s of S.sessions) {
+    const g = s.projectLabel || s.project;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(s);
+  }
+  for (const [g, list] of groups) {
+    const og = document.createElement('optgroup');
+    og.label = g;
+    for (const s of list) og.append(new Option(sessionLabel(s), keyOf(s)));
+    sel.append(og);
+  }
+  sel.value = S.sel || '';
+}
+
+function selectSession(k) {
+  S.sel = k;
+  S.newAct.delete(k);
+  const s = curSession();
+  if (s) S.seen.set(k, s.mtimeMs);
+  S.claude = emptyClaude();
+  S.claude.live = !!s && Date.now() - s.mtimeMs < LIVE_MS;
+  S.loading = !!s; S.loadError = null; S.queue = [];
+  renderSessionSelect();
+  if (S.tab !== 'vllm') renderAll();
+  connect();
+}
+
+async function reloadSession(isRetry = false) {
+  const s = curSession();
+  if (!s) return;
+  const seq = ++S.loadSeq;
+  S.loading = true;
+  try {
+    const j = await getJson('/api/sessions/' + encodeURIComponent(s.project) + '/' + encodeURIComponent(s.id));
+    if (seq !== S.loadSeq || keyOf(s) !== S.sel) return;
+    const c = emptyClaude();
+    c.live = S.claude.live; c.touched = S.claude.touched;
+    c.events = Array.isArray(j.events) ? j.events : [];
+    c.turns = Array.isArray(j.turns) ? j.turns : [];
+    c.totals = j.totals || null;
+    c.costUsd = typeof j.costUsd === 'number' ? j.costUsd : null;
+    for (const e of c.events) c.evIds.add(e.id);
+    for (const t of c.turns) c.turnIds.add(t.id);
+    S.claude = c; S.loading = false; S.loadError = null;
+    setNotice('reload', '');
+    const q = S.queue; S.queue = [];
+    for (const u of q) applyUpdate(u, false);
+  } catch (e) {
+    if (seq !== S.loadSeq) return;
+    S.loading = false; S.loadError = e.message;
+    // 기다리던 실시간 갱신은 버리지 않고 지금 가진 기록에 붙인다.
+    const q = S.queue; S.queue = [];
+    for (const u of q) applyUpdate(u, false);
+    setNotice('reload', RELOAD_FAIL);
+    if (!isRetry) {
+      const k = keyOf(s);
+      setTimeout(() => { if (S.sel === k && S.loadSeq === seq) reloadSession(true); }, 3000);
+    }
+  }
+  if (S.tab !== 'vllm') renderAll();
+}
+
+function onSessionUpdate(d) {
+  if (!d || !S.sel || d.project + '/' + d.id !== S.sel) return;
+  if (S.loading) { S.queue.push(d); return; }
+  applyUpdate(d, true);
+}
+
+function applyUpdate(d, render) {
+  const c = S.claude;
+  const turns = d.turns || []; // 새 턴이거나, 도구 호출/토큰이 늘어 다시 온 턴
+  const events = (d.events || []).filter((e) => !c.evIds.has(e.id));
+  for (const t of turns) {
+    if (c.turnIds.has(t.id)) { const i = c.turns.findIndex((x) => x.id === t.id); if (i >= 0) c.turns[i] = t; else c.turns.push(t); }
+    else { c.turnIds.add(t.id); c.turns.push(t); }
+  }
+  for (const e of events) { c.evIds.add(e.id); c.events.push(e); }
+  if (d.totals) c.totals = d.totals;
+  c.touched = true;
+  if (!render || S.tab === 'vllm') return;
+  appendToView(events, turns);
+  renderTotals();
+}
+
+// ---------- vLLM ----------
+async function loadVllm() {
+  try {
+    const j = await getJson('/api/vllm');
+    S.vllm.config = j.config || { vllmUrl: '', vllmModel: '' };
+    S.vllm.records = Array.isArray(j.records) ? j.records : [];
+    S.vllm.metrics = j.metrics || null;
+    if (document.activeElement !== $('vUrl')) $('vUrl').value = S.vllm.config.vllmUrl || '';
+    if (document.activeElement !== $('vModel')) $('vModel').value = S.vllm.config.vllmModel || '';
+  } catch (e) {
+    console.error('vLLM 정보 오류', e);
+  }
+  renderMetrics();
+  if (S.tab !== 'claude') renderAll();
+}
+
+function onVllmRecord(r) {
+  if (!r || S.vllm.records.some((x) => x.id === r.id)) return;
+  S.vllm.records.push(r);
+  if (S.tab === 'vllm' || (S.tab === 'both' && inRange(r.ts, range()))) {
+    appendToView(r.events || [], r.turn ? [r.turn] : []);
+    renderTotals();
+  }
+}
+
+function renderMetrics() {
+  const box = $('metrics');
+  box.classList.toggle('hidden', S.tab === 'claude');
+  box.replaceChildren(h('h3', null, 'vLLM 서버 지표 (/metrics)'));
+  const m = S.vllm.metrics;
+  const keys = ['promptTokens', 'generationTokens', 'running', 'waiting', 'kvCachePct'];
+  if (!S.vllm.config.vllmUrl || !m || keys.every((k) => m[k] == null)) {
+    box.append(h('div', 'muted', '지표 없음'));
+    if (!S.vllm.config.vllmUrl) box.append(h('div', 'muted', 'vLLM 탭에서 주소를 저장하면 몇 초마다 가져와요.'));
+    return;
+  }
+  const grid = h('div', 'mgrid');
+  const val = (v, suf = '') => (v == null ? '–' : fmt(v) + suf);
+  for (const [name, v, tip] of [
+    ['누적 입력 토큰', val(m.promptTokens), '서버가 켜진 뒤 처리한 프롬프트 토큰 합계'],
+    ['누적 출력 토큰', val(m.generationTokens), '서버가 켜진 뒤 생성한 토큰 합계'],
+    ['실행 중 요청', val(m.running), '지금 GPU에서 생성 중인 요청 수'],
+    ['대기 요청', val(m.waiting), '순서를 기다리는 요청 수'],
+    ['KV 캐시 사용률', val(m.kvCachePct, '%'), 'GPU의 KV 캐시 메모리를 얼마나 쓰고 있는지'],
+  ]) grid.append(h('span', null, name, { title: tip }), h('span', null, v));
+  box.append(grid);
+}
+
+// ---------- "둘 다" 시간 범위 ----------
+function range() {
+  if (!S.sel) return null;
+  let lo = Infinity, hi = -Infinity;
+  for (const e of S.claude.events) {
+    if (e.inherited) continue; // 이전 세션에서 복사된 기록은 이 세션의 시간 범위가 아니다
+    const t = tms(e.ts); if (t < lo) lo = t; if (t > hi) hi = t;
+  }
+  if (lo === Infinity) return null;
+  const live = S.claude.live || S.claude.touched;
+  return { lo, hi: live ? Infinity : hi, last: hi, live };
+}
+function inRange(ts, r) { const t = tms(ts); return !!r && t >= r.lo && t <= r.hi; }
+
+// ---------- 화면 모델 ----------
+function buildView() {
+  let events = [], turns = [], note = '';
+  if (S.tab === 'claude') {
+    events = S.claude.events.slice();
+    turns = S.claude.turns.slice();
+  } else if (S.tab === 'vllm') {
+    for (const r of S.vllm.records) { for (const e of r.events || []) events.push(e); if (r.turn) turns.push(r.turn); }
+  } else {
+    const r = range();
+    const recs = S.vllm.records.filter((x) => inRange(x.ts, r));
+    const ve = [];
+    for (const x of recs) { for (const e of x.events || []) ve.push(e); if (x.turn) turns.push(x.turn); }
+    // Claude 순서(서브에이전트 묶음 포함)를 지키면서 vLLM 이벤트를 시간에 맞춰 끼워 넣는다.
+    let j = 0;
+    for (const e of S.claude.events) {
+      const t = tms(e.ts);
+      while (j < ve.length && Number.isFinite(t) && tms(ve[j].ts) < t) events.push(ve[j++]);
+      events.push(e);
+    }
+    while (j < ve.length) events.push(ve[j++]);
+    turns = S.claude.turns.concat(turns).map((t, i) => [t, i])
+      .sort((a, b) => (tms(a[0].ts) - tms(b[0].ts)) || (a[1] - b[1])).map((x) => x[0]);
+    if (r) {
+      const f = (ms) => new Date(ms).toLocaleString('ko-KR');
+      note = 'Claude 세션 범위 ' + f(r.lo) + ' ~ ' + (r.live ? '지금(실시간)' : f(r.last)) + ' 안의 vLLM 요청 ' + fmt(recs.length) + '개를 섞었어요.';
+    }
+  }
+  return { events, turns, note, from: 0, firstByKey: new Map(), turnNo: new Map(), turnById: new Map(), tail: null };
+}
+
+function emptyMessage(v) {
+  if (S.tab !== 'vllm' && !S.sessionsLoaded) return S.sessionsError ? SESSIONS_FAIL : '불러오는 중…';
+  if (S.tab !== 'vllm' && (!S.exists || !S.sessions.length)) return NO_CLAUDE;
+  if (v.events.length) return '';
+  if (S.tab === 'claude') {
+    if (S.loading) return '불러오는 중…';
+    if (S.loadError) return '세션을 불러오지 못했어요: ' + S.loadError;
+    return '아직 항목이 없어요.';
+  }
+  if (S.tab === 'vllm') return 'vLLM 기록이 아직 없어요. 위의 프록시 주소로 요청을 보내면 여기에 나타나요.';
+  return '보여 줄 항목이 없어요.';
+}
+
+function registerTurn(v, t) {
+  if (v.turnNo.has(t.id)) return;
+  v.turnNo.set(t.id, v.turnNo.size + 1);
+  v.turnById.set(t.id, t);
+}
+
+function renderAll() {
+  const list = $('list'), turnsBox = $('turns'), tl = $('tl');
+  updateTabUI();
+  const v = S.view = buildView();
+  $('note').textContent = v.note;
+  list.replaceChildren();
+  turnsBox.replaceChildren();
+  const msg = emptyMessage(v);
+  if (msg) list.append(h('div', 'empty', msg));
+
+  for (const t of v.turns) registerTurn(v, t);
+  const tf = document.createDocumentFragment();
+  for (const t of v.turns) tf.append(turnRow(v, t));
+  turnsBox.append(tf);
+  if (!v.turns.length) turnsBox.append(h('div', 'empty', '아직 턴이 없어요.'));
+
+  v.from = Math.max(0, v.events.length - MAX_RENDER);
+  const frag = document.createDocumentFragment();
+  v.tail = { parent: frag, before: null, group: null, agentId: null, prepend: false };
+  for (let i = v.from; i < v.events.length; i++) renderEvent(v, v.events[i], v.tail);
+  list.append(frag);
+  v.tail.parent = list;
+  updateMore(v);
+  renderTotals();
+  tl.scrollTop = tl.scrollHeight;
+  turnsBox.scrollTop = turnsBox.scrollHeight;
+  $('jump').classList.add('hidden');
+}
+
+function updateMore(v) {
+  const b = $('more');
+  b.classList.toggle('hidden', v.from === 0);
+  b.textContent = '이전 항목 더 보기 (' + fmt(v.from) + '개 남음)';
+}
+
+function appendToView(events, turns) {
+  const v = S.view;
+  if (!v || (!events.length && !turns.length)) return;
+  const tl = $('tl'), turnsBox = $('turns'), list = $('list');
+  const stickT = atBottom(tl), stickB = atBottom(turnsBox);
+  for (const el of list.querySelectorAll(':scope > .empty')) el.remove();
+  for (const el of turnsBox.querySelectorAll(':scope > .empty')) el.remove();
+  for (const t of turns) {
+    if (v.turnNo.has(t.id)) { // 이미 있는 턴: 같은 id 의 줄을 새 값으로 바꾼다
+      const i = v.turns.findIndex((x) => x.id === t.id);
+      if (i >= 0) v.turns[i] = t;
+      v.turnById.set(t.id, t);
+      const old = Array.from(turnsBox.children).find((el) => el.dataset && el.dataset.id === t.id);
+      const row = turnRow(v, t);
+      if (old) old.replaceWith(row); else turnsBox.append(row);
+    } else { registerTurn(v, t); v.turns.push(t); turnsBox.append(turnRow(v, t)); }
+  }
+  for (const e of events) { v.events.push(e); renderEvent(v, e, v.tail); }
+  if (stickT) tl.scrollTop = tl.scrollHeight;
+  else if (events.length) $('jump').classList.remove('hidden');
+  if (stickB) turnsBox.scrollTop = turnsBox.scrollHeight;
+}
+
+function showMore() {
+  const v = S.view;
+  if (!v || v.from === 0) return;
+  const tl = $('tl'), list = $('list');
+  const oldH = tl.scrollHeight, oldTop = tl.scrollTop;
+  const from = Math.max(0, v.from - MAX_RENDER);
+  const frag = document.createDocumentFragment();
+  const ctx = { parent: frag, before: null, group: null, agentId: null, prepend: true, seen: new Set() };
+  for (let i = from; i < v.from; i++) renderEvent(v, v.events[i], ctx);
+  list.insertBefore(frag, list.firstChild);
+  v.from = from;
+  updateMore(v);
+  tl.scrollTop = oldTop + (tl.scrollHeight - oldH);
+}
+
+// ---------- 타임라인 항목 ----------
+function turnKey(e) {
+  if (e.messageId) return e.messageId;
+  if (e.source === 'vllm' && typeof e.rawRef === 'string' && e.rawRef.startsWith('vllm:')) return e.rawRef.slice(5);
+  return null;
+}
+
+function turnTip(t) {
+  return '입력 ' + fmt(t.input) + ' · 캐시 읽기 ' + fmt(t.cacheRead) + ' · 캐시 쓰기 ' + fmt(t.cacheWrite) +
+    (t.thinkingUnknown ? ' · 출력(생각 포함) ' + fmt(t.output) + ' · 생각 토큰 수 미제공' : ' · 답변 출력 ' + fmt(t.answerOutput) + ' · 생각 ' + fmt(t.thinking)) + ' = ' + fmt(t.total) + ' 토큰' + (t.model ? ' (' + t.model + ')' : '');
+}
+
+function renderEvent(v, e, ctx) {
+  const k = LABEL[e.kind] ? e.kind : 'other';
+  const row = h('div', 'ev k-' + k + (e.inherited ? ' inh' : ''));
+  row.dataset.ref = e.rawRef || '';
+  const head = h('div', 'ev-head');
+  const when = e.ts ? new Date(e.ts).toLocaleString('ko-KR') + ' · ' : '';
+  head.title = when + '눌러서 원본 JSON 펼치기/접기';
+
+  const lab = h('span', 'lab', LABEL[k]);
+  if (k === 'thinking' || k === 'reasoning') lab.title = TIP.thinking;
+  head.append(lab);
+  if (S.tab === 'both') head.append(h('span', 'src src-' + (e.source === 'vllm' ? 'vllm' : 'claude'), e.source === 'vllm' ? 'vLLM' : 'Claude'));
+  if (e.inherited) head.append(h('span', 'inh-tag', '이어받은 기록', { title: '이전 세션에서 이어받아 복사된 기록이에요. 이 세션 합계에는 넣지 않아요.' }));
+
+  const body = h('span', 'txt');
+  let text = typeof e.text === 'string' ? e.text : '';
+  if (text.length > PREVIEW) text = text.slice(0, PREVIEW) + '…';
+  if ((k === 'thinking' || k === 'reasoning') && !text.trim()) {
+    body.classList.add('secret');
+    body.textContent = SECRET;
+  } else if (k === 'tool_call' || k === 'tool_result') {
+    if (e.tool && e.tool.name) body.append(h('span', 'chip', e.tool.name));
+    if (k === 'tool_result' && e.tool && e.tool.isError) body.append(h('span', 'err', '오류'));
+    body.append(document.createTextNode(text));
+  } else {
+    body.textContent = text || '(내용 없음)';
+  }
+  head.append(body);
+
+  const tok = h('span', 'tok');
+  const tk = turnKey(e);
+  if (tk) {
+    const isFirst = ctx.prepend ? !ctx.seen.has(tk) : !v.firstByKey.has(tk);
+    if (isFirst) {
+      if (ctx.prepend) ctx.seen.add(tk);
+      v.firstByKey.set(tk, row);
+      const t = v.turnById.get(tk);
+      if (t) {
+        const ref = h('span', 'tref', '턴 #' + v.turnNo.get(tk) + ' · ' + fmt(t.total));
+        tok.title = turnTip(t);
+        tok.append(ref);
+      }
+    }
+  }
+  const parts = [];
+  if (typeof e.tokens === 'number') parts.push(fmt(e.tokens) + ' tok');
+  else if (k === 'reasoning' && tk && v.turnById.get(tk) && v.turnById.get(tk).thinkingUnknown) parts.push('생각 토큰 수 미제공');
+  if (k === 'tool_result' && e.tool && typeof e.tool.size === 'number') parts.push(fmt(e.tool.size) + '자');
+  if (parts.length) tok.append(document.createTextNode(parts.join(' · ')));
+  head.append(tok);
+  row.append(head);
+  place(row, e, ctx);
+}
+
+function place(row, e, ctx) {
+  if (e.sidechain) {
+    const aid = e.agentId || '';
+    if (!ctx.group || ctx.agentId !== aid) {
+      const d = h('details', 'sub');
+      d.open = true;
+      const sum = h('summary', null, null, { title: 'Claude가 일을 나눠 맡긴 하위 에이전트(서브에이전트)의 대화예요. 눌러서 접거나 펼 수 있어요.' });
+      sum.append(h('b', null, '서브에이전트'), document.createTextNode(aid ? ' · ' + aid.slice(0, 12) : ''), h('span', 'sub-n'));
+      d.append(sum, h('div', 'sub-body'));
+      d._n = 0;
+      ctx.parent.insertBefore(d, ctx.before);
+      ctx.group = d; ctx.agentId = aid;
+    }
+    ctx.group.lastChild.append(row);
+    ctx.group._n += 1;
+    ctx.group.querySelector('.sub-n').textContent = ' (' + fmt(ctx.group._n) + '개 항목)';
+  } else {
+    ctx.group = null; ctx.agentId = null;
+    ctx.parent.insertBefore(row, ctx.before);
+  }
+}
+
+// ---------- 턴 막대 ----------
+function turnRow(v, t) {
+  const row = h('div', 'turn' + (t.inherited ? ' inh' : ''));
+  row.dataset.id = t.id;
+  row.title = turnTip(t) + '\n누르면 타임라인의 해당 위치로 이동해요.';
+  const lab = h('div', 'tlab');
+  lab.append(h('span', 'tno', '#' + v.turnNo.get(t.id)));
+  if (S.tab === 'both') lab.append(h('span', 'src src-' + (t.source === 'vllm' ? 'vllm' : 'claude'), t.source === 'vllm' ? 'vLLM' : 'Claude'));
+  if (t.sidechain) lab.append(h('span', 'tag', '서브', { title: '서브에이전트의 턴' }));
+  if (t.inherited) lab.append(h('span', 'tag', '이어받은 기록'));
+  const counts = new Map();
+  for (const n of t.tools || []) counts.set(n, (counts.get(n) || 0) + 1);
+  for (const [n, c] of counts) lab.append(h('span', 'chip', c > 1 ? n + ' ×' + c : n));
+  lab.title = Array.from(lab.children, (c) => c.textContent).join(' '); // 줄임표로 잘린 전체 이름
+
+  const bar = h('div', 'bar');
+  const total = Number(t.total) || 0;
+  const unknown = !!t.thinkingUnknown; // 서버가 생각 토큰 수를 안 알려 줌: 출력을 쪼개지 않고 한 칸으로 그린다
+  const answer = Math.max(0, Number(unknown ? t.output : (t.answerOutput ?? (t.output - t.thinking))) || 0);
+  for (const [cls, val, name] of [
+    ['cr', t.cacheRead, '캐시 읽기'], ['cw', t.cacheWrite, '캐시 쓰기'], ['in', t.input, '입력'],
+    ['out', answer, unknown ? '출력(생각 포함)' : '답변 출력'], ['thk', unknown ? 0 : t.thinking, '생각'],
+  ]) {
+    const n = Number(val) || 0;
+    if (n <= 0 || total <= 0) continue;
+    const pct = n / total * 100;
+    const seg = h('span', cls, null, { title: name + ' ' + fmt(n) + ' (' + pct.toFixed(1) + '%)' });
+    seg.style.width = pct + '%';
+    bar.append(seg);
+  }
+  row.append(lab, bar, h('span', 'num', fmt(total)));
+  return row;
+}
+
+function jumpToTurn(id) {
+  const v = S.view;
+  if (!v) return;
+  let el = v.firstByKey.get(id);
+  while (!el && v.from > 0) { showMore(); el = v.firstByKey.get(id); }
+  if (!el) return;
+  if (el.classList.contains('k-other') && !$('showOther').checked) { $('showOther').checked = true; document.body.classList.add('show-other'); }
+  for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
+}
+
+// ---------- 합계 ----------
+function sumTurnsClient(turns) {
+  const s = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, thinking: 0, total: 0, turns: 0 };
+  for (const t of turns) {
+    s.input += t.input || 0; s.cacheRead += t.cacheRead || 0; s.cacheWrite += t.cacheWrite || 0;
+    s.output += t.output || 0; s.thinking += t.thinking || 0; s.total += t.total || 0; s.turns += 1;
+  }
+  return s;
+}
+
+function breakdown(tot) {
+  const g = h('div', 'brk');
+  const row = (cls, name, n, tip) => {
+    const a = h('span', null, null, tip ? { title: tip } : undefined);
+    a.append(h('i', 'sw ' + cls), document.createTextNode(name));
+    g.append(a, h('span', null, fmt(n)));
+  };
+  row('cr', '캐시 읽기', tot.cacheRead, TIP.cacheRead);
+  row('cw', '캐시 쓰기', tot.cacheWrite, TIP.cacheWrite);
+  row('in', '입력', tot.input, TIP.input);
+  row('out', '답변 출력', Math.max(0, tot.output - tot.thinking), TIP.answer);
+  row('thk', '생각', tot.thinking, TIP.thinking);
+  return g;
+}
+
+const THINK_NOTE = '일부 vLLM 응답은 생각 토큰 수를 따로 알려 주지 않아요';
+const thinkNote = (turns) => (turns.some((t) => t && t.thinkingUnknown) ? h('div', 'line muted', THINK_NOTE) : null);
+
+function renderTotals() {
+  const box = $('totals');
+  box.replaceChildren();
+  if (S.tab === 'vllm') {
+    const tot = sumTurnsClient(S.vllm.records.map((r) => r.turn).filter(Boolean));
+    box.append(h('h3', null, 'vLLM 합계'), h('div', 'big', fmt(tot.total) + ' 토큰'), breakdown(tot),
+      h('div', 'line', '요청 ' + fmt(S.vllm.records.length) + '개 · usage가 있는 턴 ' + fmt(tot.turns) + '개'));
+    const n1 = thinkNote(S.vllm.records.map((r) => r.turn).filter(Boolean));
+    if (n1) box.append(n1);
+    return;
+  }
+  const tot = S.claude.totals;
+  box.append(h('h3', null, '세션 합계'));
+  if (!tot) {
+    box.append(h('div', 'muted', S.sel ? '불러오는 중…' : '세션을 고르면 합계가 보여요.'));
+  } else {
+    box.append(h('div', 'big', fmt(tot.total) + ' 토큰'), breakdown(tot));
+    box.append(h('div', 'line', '턴 ' + fmt(tot.turns) + '개 (서브에이전트 포함)'));
+    box.append(h('div', 'line', '그중 서브에이전트 ' + fmt(tot.subagentTotal) + ' 토큰', { title: '서브에이전트가 쓴 토큰. 위 합계에 이미 포함돼 있어요.' }));
+    box.append(h('h3', null, '도구 사용 횟수'));
+    const tools = Object.entries(tot.toolCounts || {}).sort((a, b) => b[1] - a[1]);
+    const wrap = h('div');
+    if (!tools.length) wrap.append(h('span', 'muted', '아직 도구를 쓰지 않았어요.'));
+    for (const [n, c] of tools) wrap.append(h('span', 'chip', n + ' ×' + fmt(c)));
+    box.append(wrap);
+    if (S.claude.costUsd != null) {
+      box.append(h('div', 'cost', 'API 환산 $' + S.claude.costUsd.toFixed(2) + ' (구독 청구액 아님)',
+        { title: 'Claude Code가 기록한 API 정가 기준 추정치예요. Pro/Max 구독 요금과는 달라요.' }));
+    }
+  }
+  if (S.tab === 'both' && S.view) {
+    const vt = sumTurnsClient(S.view.turns.filter((t) => t.source === 'vllm'));
+    box.append(h('div', 'line', 'vLLM (같은 시간대) ' + fmt(vt.total) + ' 토큰 · 턴 ' + fmt(vt.turns) + '개'));
+    const n2 = thinkNote(S.view.turns.filter((t) => t.source === 'vllm'));
+    if (n2) box.append(n2);
+  }
+}
+
+// ---------- 탭 ----------
+function updateTabUI() {
+  $('tabClaude').setAttribute('aria-selected', String(S.tab === 'claude'));
+  $('tabVllm').setAttribute('aria-selected', String(S.tab === 'vllm'));
+  $('tabBoth').setAttribute('aria-selected', String(S.tab === 'both'));
+  $('vpanel').classList.toggle('hidden', S.tab !== 'vllm');
+  $('metrics').classList.toggle('hidden', S.tab === 'claude');
+}
+function setTab(t) {
+  if (S.tab === t) return;
+  S.tab = t;
+  renderMetrics();
+  renderAll();
+}
+
+// ---------- 실시간 연결 ----------
+function setLive(on, text) {
+  $('live').classList.toggle('on', on);
+  $('liveText').textContent = text || (on ? '실시간' : '연결 끊김 · 다시 연결 중…');
+}
+
+function connect() {
+  if (S.es) S.es.close();
+  const s = curSession();
+  const qs = s ? '?project=' + encodeURIComponent(s.project) + '&id=' + encodeURIComponent(s.id) : '';
+  const es = new EventSource('/api/stream' + qs);
+  S.es = es;
+  setLive(false, '연결 중…');
+  let opened = false, hadError = false;
+  // 구독이 열린 뒤에 전체를 받아야 그 사이의 새 줄을 놓치지 않는다. 열리지 않으면 2초 뒤에라도 받는다.
+  const fallback = s ? setTimeout(() => { if (S.es === es && !opened) reloadSession(); }, 2000) : null;
+  es.onopen = () => {
+    if (S.es !== es) return;
+    setLive(true);
+    clearTimeout(fallback);
+    if (s && (!opened || hadError)) reloadSession();
+    if (hadError) { loadVllm(); loadSessions(); }
+    opened = true; hadError = false;
+  };
+  es.onerror = () => { if (S.es !== es) return; hadError = true; setLive(false); };
+  const on = (name, fn) => es.addEventListener(name, (ev) => {
+    if (S.es !== es) return;
+    let d = null;
+    try { d = JSON.parse(ev.data); } catch { return; }
+    fn(d);
+  });
+  on('session-update', onSessionUpdate);
+  on('sessions-changed', () => loadSessions());
+  on('vllm-record', onVllmRecord);
+  on('vllm-metrics', (m) => { S.vllm.metrics = m; renderMetrics(); });
+}
+
+// ---------- 이벤트 연결 ----------
+$('tabClaude').addEventListener('click', () => setTab('claude'));
+$('tabVllm').addEventListener('click', () => setTab('vllm'));
+$('tabBoth').addEventListener('click', () => setTab('both'));
+$('sess').addEventListener('blur', renderSessionSelect);
+$('sess').addEventListener('change', (ev) => {
+  if (!ev.target.value) return;
+  if (S.tab === 'vllm') S.tab = 'claude';
+  selectSession(ev.target.value);
+  renderMetrics();
+});
+$('showOther').addEventListener('change', (ev) => document.body.classList.toggle('show-other', ev.target.checked));
+$('more').addEventListener('click', showMore);
+$('jump').addEventListener('click', () => { const tl = $('tl'); tl.scrollTop = tl.scrollHeight; $('jump').classList.add('hidden'); });
+$('tl').addEventListener('scroll', () => { if (atBottom($('tl'))) $('jump').classList.add('hidden'); });
+$('turns').addEventListener('click', (ev) => {
+  const row = ev.target.closest('.turn');
+  if (row) jumpToTurn(row.dataset.id);
+});
+
+$('list').addEventListener('click', async (ev) => {
+  const head = ev.target.closest('.ev-head');
+  if (!head) return;
+  if (String(window.getSelection() || '')) return; // 글자를 고르는 중이면 펼치지 않는다
+  const row = head.parentElement;
+  const opened = row.querySelector(':scope > pre.raw');
+  if (opened) { opened.remove(); row.classList.remove('open'); return; }
+  row.classList.add('open');
+  const pre = h('pre', 'raw', '원본 JSON 불러오는 중…');
+  row.append(pre);
+  const ref = row.dataset.ref;
+  if (!ref) { pre.textContent = '원본 위치 정보가 없어요.'; return; }
+  try {
+    const j = await getJson('/api/raw?ref=' + encodeURIComponent(ref));
+    let s = JSON.stringify(j, null, 2);
+    if (s.length > RAW_MAX) s = s.slice(0, RAW_MAX) + '\n… (너무 길어서 앞부분만 보여요)';
+    pre.textContent = s;
+  } catch (e) {
+    pre.textContent = '원본을 불러오지 못했어요: ' + e.message;
+  }
+});
+
+const proxyUrl = 'http://127.0.0.1:' + (location.port || '80') + '/vllm/v1';
+$('proxyUrl').textContent = proxyUrl;
+$('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(proxyUrl);
+  } catch {
+    const r = document.createRange();
+    r.selectNodeContents($('proxyUrl'));
+    const sel = window.getSelection();
+    sel.removeAllRanges(); sel.addRange(r);
+    try { document.execCommand('copy'); } catch {}
+  }
+  $('copyMsg').textContent = '복사했어요';
+  setTimeout(() => { $('copyMsg').textContent = ''; }, 2000);
+});
+
+$('vSave').addEventListener('click', async () => {
+  const body = { vllmUrl: $('vUrl').value.trim(), vllmModel: $('vModel').value.trim() };
+  $('vMsg').textContent = '저장 중…';
+  try {
+    const r = await fetch('/api/vllm/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    let j = null;
+    try { j = await r.json(); } catch {}
+    if (!r.ok) throw new Error(errText(j, r));
+    S.vllm.config = body;
+    if (!body.vllmUrl) S.vllm.metrics = null;
+    renderMetrics();
+    $('vMsg').textContent = '저장했어요';
+  } catch (e) {
+    $('vMsg').textContent = '저장하지 못했어요: ' + e.message;
+  }
+});
+
+$('vClear').addEventListener('click', async () => {
+  if (!window.confirm('vLLM 기록을 모두 지울까요? 지운 기록은 되돌릴 수 없어요.')) return;
+  try {
+    const r = await fetch('/api/vllm/clear', { method: 'POST', headers: { 'content-type': 'application/json' } });
+    let j = null;
+    try { j = await r.json(); } catch {}
+    if (!r.ok) throw new Error(errText(j, r));
+    S.vllm.records = [];
+    $('vMsg').textContent = '기록을 지웠어요';
+    if (S.tab !== 'claude') renderAll();
+  } catch (e) {
+    $('vMsg').textContent = '지우지 못했어요: ' + e.message;
+  }
+});
+
+// ---------- 시작 ----------
+(async () => {
+  renderMetrics();
+  renderAll();
+  await Promise.all([loadVllm(), loadSessions()]);
+  if (!S.es) connect();
+})();
+</script>
+</body>
+</html>

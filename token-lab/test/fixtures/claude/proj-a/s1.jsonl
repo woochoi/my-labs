@@ -1,0 +1,10 @@
+{"type":"custom-title","customTitle":"로그인 버그","sessionId":"s1"}
+{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","sessionId":"s1","message":{"role":"user","content":"로그인 버그 고쳐줘"}}
+{"type":"assistant","timestamp":"2026-11-30T10:00:01.000Z","sessionId":"s1","message":{"id":"msg_1","model":"claude-test","role":"assistant","content":[{"type":"thinking","thinking":""}],"usage":{"input_tokens":2,"cache_creation_input_tokens":30102,"cache_read_input_tokens":0,"output_tokens":58,"output_tokens_details":{"thinking_tokens":17}}}}
+{"type":"assistant","timestamp":"2026-11-30T10:00:02.000Z","sessionId":"s1","message":{"id":"msg_1","model":"claude-test","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/src/login.js"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":30102,"cache_read_input_tokens":0,"output_tokens":58,"output_tokens_details":{"thinking_tokens":17}}}}
+{"type":"user","timestamp":"2026-11-30T10:00:03.000Z","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"function login() {}"}]}}
+{"type":"assistant","timestamp":"2026-11-30T10:00:04.000Z","sessionId":"s1","message":{"id":"msg_2","model":"claude-test","role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Agent","input":{"description":"find usages"}}],"usage":{"input_tokens":1,"cache_read_input_tokens":30104,"cache_creation_input_tokens":500,"output_tokens":40}}}
+{"type":"user","timestamp":"2026-11-30T10:00:08.000Z","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"done\nagentId: ab12"}]}}
+{"type":"assistant","timestamp":"2026-11-30T10:00:09.000Z","sessionId":"s1","message":{"id":"msg_3","model":"claude-test","role":"assistant","content":[{"type":"text","text":"고쳤어요."}],"usage":{"input_tokens":1,"cache_read_input_tokens":30604,"cache_creation_input_tokens":200,"output_tokens":12}}}
+{"type":"cost-state","totalCostUSD":0.12}
+{"type":"user"

@@ -1,0 +1,1 @@
+{"type":"assistant","timestamp":"2026-11-30T10:00:05.000Z","sessionId":"s1","isSidechain":true,"agentId":"ab12","message":{"id":"msg_s1","model":"claude-test","role":"assistant","content":[{"type":"tool_use","id":"toolu_s1","name":"Grep","input":{"pattern":"login"}}],"usage":{"input_tokens":3,"output_tokens":20}}}
